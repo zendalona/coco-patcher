@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "safe-graphics",
+  "name": "Safe Graphics Mode",
+  "description": "Enable basic graphics at startup using nomodeset.",
+  "script": "set-boot-parameter-to-safe-graphics-mode.sh",
+  "network": "none",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "configure",
+  "requires_restart": true,
+  "interactive": false,
+  "apt": false,
+  "disk_mb": 16,
+  "commands": [
+    "update-grub",
+    "sed",
+    "grep"
+  ],
+  "packages": []
+}

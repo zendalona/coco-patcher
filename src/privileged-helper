@@ -1,0 +1,27 @@
+#!/usr/bin/python3 -I
+import os
+import sys
+
+if os.geteuid() != 0 or len(sys.argv) != 2:
+    sys.exit('Administrative authorization and one patch ID are required.')
+
+os.environ.clear()
+os.environ.update(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME='/root',
+                  LANG='C.UTF-8', TERM='xterm-256color', USER='root')
+os.chdir('/')
+os.umask(0o022)
+sys.path.insert(0, '/usr/lib/coco-patcher')
+
+from catalog import AptBusy, LIB, check_path
+from execution import execute_root
+
+try:
+    check_path(LIB / 'privileged-helper', True)
+    code = execute_root(sys.argv[1])
+    # Reserve EX_TEMPFAIL for contention before the script starts.
+    sys.exit(1 if code == os.EX_TEMPFAIL else code)
+except AptBusy as error:
+    print(error, file=sys.stderr)
+    sys.exit(os.EX_TEMPFAIL)
+except (OSError, ValueError) as error:
+    sys.exit(str(error))

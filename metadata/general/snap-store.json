@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "snap-store",
+  "name": "Snap Store",
+  "description": "Install the graphical store for Snap applications.",
+  "script": "install-snap-store.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": false,
+  "disk_mb": 256,
+  "commands": [
+    "snap"
+  ],
+  "packages": []
+}

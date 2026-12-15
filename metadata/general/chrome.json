@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "chrome",
+  "name": "Google Chrome",
+  "description": "Download and install Google Chrome for 64-bit Intel and AMD computers.",
+  "script": "install-google-chrome.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 600,
+  "commands": [
+    "wget",
+    "apt-get",
+    "dpkg-deb"
+  ],
+  "packages": [
+    "google-chrome-stable"
+  ],
+  "architecture": "amd64"
+}

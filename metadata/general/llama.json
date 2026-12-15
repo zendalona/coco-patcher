@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "llama",
+  "name": "Local AI with llama.cpp",
+  "description": "Set up an accessible local assistant with a GGUF model.",
+  "script": "install-local-llm-llama-cpp.sh",
+  "network": "required",
+  "privilege": "user",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": true,
+  "apt": true,
+  "disk_mb": 5000,
+  "commands": [
+    "apt-get",
+    "sudo"
+  ],
+  "packages": [],
+  "architecture": "amd64"
+}

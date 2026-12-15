@@ -1,5 +1,12 @@
 #!/bin/bash
-pkexec sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash nomodeset"/g' /etc/default/grub
-pkexec update-grub
-echo "Press any key to Quit"
-read -n 1
+set -euo pipefail
+
+config=/etc/default/grub
+if ! grep -Eq '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bnomodeset\b' "$config"; then
+    if ! grep -qx 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"' "$config"; then
+        echo "Error: Unrecognized GRUB settings. No changes made." >&2
+        exit 1
+    fi
+    sed -i '/^GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"$/s/"$/ nomodeset"/' "$config"
+fi
+update-grub

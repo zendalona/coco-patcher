@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "install-tree",
+  "name": "Tree Directory Listing Tool",
+  "description": "Install the tree command to list folders and files in a terminal.",
+  "script": "install-tree.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": ["22.04", "24.04", "26.04"],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "commands": ["apt-get"],
+  "packages": ["tree"]
+}

@@ -1,18 +1,16 @@
 Source: coco-patcher
-Section: devel
+Section: utils
 Priority: optional
 Maintainer: Nalin <nalin.x.linux@gmail.com>
-Build-Depends: debhelper (>= 9)
-Build-Depends-Indep: gettext
-Standards-Version: 4.5.0
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
 
 Package: coco-patcher
 Architecture: all
-Depends:
- ${misc:Depends},
- pkexec | policykit-1,
- zenity,
- grep
-Description: The package coco-patcher provides a GUI to patch Accessible-Coconut
- by selecting and running various scripts. Here Accessible-Coconut is a 
- GNU/Linux operating system which provides inclusive environment for visually impaired.
+Depends: ${misc:Depends}, python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0,
+ x-terminal-emulator, pkexec | policykit-1, apt, ca-certificates, glib-networking,
+ software-properties-common, wget, xz-utils, gnupg, zenity
+Description: Accessible patch manager for Accessible Coconut
+ Browse, search and apply system fixes and software installations using
+ GTK, an interactive terminal and Polkit authorization.

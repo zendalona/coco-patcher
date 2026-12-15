@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "theeram",
+  "name": "Theeram Malayalam Dictionary",
+  "description": "Install Theeram with the Olam dictionary.",
+  "script": "install-theeram-malayalam_dictionary.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 256,
+  "commands": [
+    "add-apt-repository",
+    "apt-get"
+  ],
+  "packages": [
+    "theeram",
+    "theeram-package-olam"
+  ]
+}

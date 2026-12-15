@@ -1,0 +1,24 @@
+.TH COCO-PATCHER 1 "December 2026" "Coco-Patcher" "User Commands"
+.SH NAME
+coco-patcher \- browse and apply Accessible Coconut patches
+.SH SYNOPSIS
+.B coco-patcher
+.SH DESCRIPTION
+Start the GTK patch browser as the desktop user.
+Search the patch list, select a patch, then activate Apply.
+When offline, patches marked Internet required remain visible but cannot run.
+Scripts run in the launch terminal and may request authorization.
+Each launch requests Polkit authentication before checking connectivity.
+Online updates restart Coco-Patcher automatically without a result dialog.
+Offline system patches still require authorization.
+If another package manager is busy, patches that need APT wait and retry
+every five seconds. Press Cancel to stop waiting before a patch starts.
+.SH KEYS
+Ctrl+F focuses search. Use Tab to move between controls and the arrow
+keys to select a patch. Press Enter or Space on a focused patch to apply
+it immediately. Ctrl+Q quits when idle.
+.SH FILES
+.I /usr/share/coco-patcher/
+contains the original scripts.
+.I /usr/lib/coco-patcher/metadata/
+contains their JSON descriptions.

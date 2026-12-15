@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "lios",
+  "name": "LIOS",
+  "description": "Update the optical character recognition application.",
+  "script": "update-lios.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "update",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 256,
+  "commands": [
+    "add-apt-repository",
+    "apt-get"
+  ],
+  "packages": [
+    "lios"
+  ]
+}

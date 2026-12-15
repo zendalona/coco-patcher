@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "gemma",
+  "name": "Local AI with Gemma",
+  "description": "Manage Gemma models with Ollama and Open WebUI.",
+  "script": "install-local-LLM-Gemma.sh",
+  "network": "required",
+  "privilege": "user",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": true,
+  "apt": true,
+  "disk_mb": 15360,
+  "commands": [
+    "systemctl",
+    "apt-get",
+    "sudo"
+  ],
+  "packages": [],
+  "architecture": "amd64"
+}

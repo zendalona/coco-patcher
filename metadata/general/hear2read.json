@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "hear2read",
+  "name": "Hear2Read",
+  "description": "Install Indian language voices and configure speech output.",
+  "script": "download_and_install_hear2read_module_and_voices.sh",
+  "network": "required",
+  "privilege": "user",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": true,
+  "apt": true,
+  "disk_mb": 1024,
+  "commands": [
+    "apt-get",
+    "pkexec"
+  ],
+  "packages": [],
+  "architecture": "amd64"
+}

@@ -1,19 +1,23 @@
 #!/bin/bash
+set -euo pipefail
 
-# Detect current Ubuntu codename (e.g. resolute)
 source /etc/os-release
-CODENAME="${VERSION_CODENAME:-resolute}"
+case "$VERSION_CODENAME" in
+    jammy|noble|resolute) ;;
+    *) echo "Error: Unsupported Ubuntu release." >&2; exit 1 ;;
+esac
 
-echo "Configuring WineHQ repository for Ubuntu $CODENAME..."
+echo "Configuring WineHQ for $VERSION_CODENAME…"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+base=https://dl.winehq.org/wine-builds
+wget --https-only -O "$work/winehq.key" "$base/winehq.key"
+gpg --batch --dearmor -o "$work/winehq-archive.key" "$work/winehq.key"
+sources="winehq-$VERSION_CODENAME.sources"
+wget --https-only -O "$work/$sources" "$base/ubuntu/dists/$VERSION_CODENAME/$sources"
 
-pkexec bash -c "
-    dpkg --add-architecture i386
-    mkdir -pm755 /etc/apt/keyrings
-    wget -qO- https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor --yes -o /etc/apt/keyrings/winehq-archive.key
-    wget -O /etc/apt/sources.list.d/winehq-${CODENAME}.sources https://dl.winehq.org/wine-builds/ubuntu/dists/${CODENAME}/winehq-${CODENAME}.sources
-    apt-get update
-    apt-get install --install-recommends -y winehq-stable
-"
-
-echo "Press any key to Quit"
-read -n 1
+dpkg --add-architecture i386
+install -Dm644 "$work/winehq-archive.key" /etc/apt/keyrings/winehq-archive.key
+install -m644 "$work/$sources" "/etc/apt/sources.list.d/$sources"
+apt-get update
+apt-get install --install-recommends -y winehq-stable

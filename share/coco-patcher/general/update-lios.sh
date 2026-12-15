@@ -1,13 +1,9 @@
 #!/bin/bash
+set -euo pipefail
 
-the_ppa="ppa.launchpad.net/zendalona-ac/accessible-coconut"
-if ! grep -q "$the_ppa" /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null; then
-    echo "Adding ppa:zendalona-ac/accessible-coconut"
-    pkexec add-apt-repository ppa:zendalona-ac/accessible-coconut -y
+if ! grep -qsE 'ppa[.]launchpad(content)?[.]net/zendalona-ac/accessible-coconut/' \
+        /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; then
+    add-apt-repository -y --no-update ppa:zendalona-ac/accessible-coconut
 fi
-
-pkexec apt-get update
-pkexec apt-get install -y lios
-
-echo "Press any key to Quit"
-read -n 1
+apt-get update
+apt-get install -y lios

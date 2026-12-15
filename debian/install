@@ -1,3 +1,8 @@
 share/coco-patcher/* usr/share/coco-patcher
 share/applications/* usr/share/applications
 coco-patcher usr/bin
+src/*.py usr/lib/coco-patcher
+src/privileged-helper usr/lib/coco-patcher
+src/startup-helper usr/lib/coco-patcher
+polkit/*.policy usr/share/polkit-1/actions
+metadata usr/lib/coco-patcher

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "teamviewer",
+  "name": "TeamViewer",
+  "description": "Download and install TeamViewer for 64-bit Intel and AMD computers.",
+  "script": "install-TeamViewer.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 600,
+  "commands": [
+    "wget",
+    "apt-get",
+    "dpkg-deb"
+  ],
+  "packages": [
+    "teamviewer"
+  ],
+  "architecture": "amd64"
+}

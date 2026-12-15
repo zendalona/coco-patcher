@@ -1,0 +1,26 @@
+#!/usr/bin/python3 -I
+"""Authorize one startup update. Never accept a patch ID or command."""
+import fcntl
+import os
+import select
+import signal
+import sys
+
+if os.geteuid() != 0 or len(sys.argv) != 1:
+    sys.exit(1)
+
+# Wait only for the desktop's first network probe. EOF means skip the update.
+os.write(1, b'?')
+if not select.select([0], [], [], 10)[0] or os.read(0, 1) != b'Y':
+    sys.exit(0)
+os.dup2(2, 1)
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+# Serialize with terminal workers even if the GTK process exits.
+guard = os.open('/usr/share/coco-patcher', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit('Another Coco-Patcher operation is running.')
+os.set_inheritable(guard, True)
+helper = '/usr/lib/coco-patcher/privileged-helper'
+os.execv(helper, [helper, 'self-update'])

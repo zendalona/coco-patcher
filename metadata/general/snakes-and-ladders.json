@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "snakes-and-ladders",
+  "name": "Snakes and Ladders",
+  "description": "Install or update the accessible board game.",
+  "script": "install-or-update-snakes-and-ladders.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 256,
+  "commands": [
+    "add-apt-repository",
+    "apt-get"
+  ],
+  "packages": [
+    "snakes-and-ladders"
+  ]
+}

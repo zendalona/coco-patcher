@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "telegram-desktop",
+  "name": "Telegram Desktop",
+  "description": "Install or update Telegram Desktop and open it automatically.",
+  "script": "install-telegram-desktop.sh",
+  "network": "required",
+  "privilege": "user",
+  "supported_versions": ["22.04", "24.04", "26.04"],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": false,
+  "disk_mb": 600,
+  "commands": ["wget", "tar", "xz", "setsid"],
+  "architecture": "amd64"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "braille",
+  "name": "IBus Braille and Sharada Braille Writer",
+  "description": "Update Braille input tools and the Coconut launcher.",
+  "script": "update-ibus-braille-and-sharada-braille-writer.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "update",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 256,
+  "commands": [
+    "add-apt-repository",
+    "apt-get"
+  ],
+  "packages": [
+    "libbraille-input",
+    "sharada-braille-writer",
+    "ibus-braille"
+  ]
+}

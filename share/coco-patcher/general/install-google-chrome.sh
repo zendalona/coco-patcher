@@ -1,20 +1,17 @@
 #!/bin/bash
-cd /tmp
-rm -f /tmp/google-chrome-stable_current_amd64.deb
+set -euo pipefail
 
-echo "Downloading Google Chrome..."
-wget -O /tmp/google-chrome-stable_current_amd64.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-if [ $? -ne 0 ]; then
-    rm -f /tmp/google-chrome-stable_current_amd64.deb
-    echo "Unable to download Google Chrome. Press any key to Quit"
-    read -n 1
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+echo "Downloading Google Chrome…"
+wget --https-only --timeout=30 --tries=3 -O "$work/package.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+if [[ $(dpkg-deb -f "$work/package.deb" Package) != google-chrome-stable ||
+      $(dpkg-deb -f "$work/package.deb" Architecture) != amd64 ]]; then
+    echo "Error: Unexpected Google Chrome package." >&2
     exit 1
 fi
 
-echo "Installing Google Chrome..."
-pkexec apt-get update
-pkexec apt-get install -y /tmp/google-chrome-stable_current_amd64.deb
-rm -f /tmp/google-chrome-stable_current_amd64.deb
-
-echo "Google Chrome installation complete. Press any key to Quit"
-read -n 1
+echo "Installing Google Chrome…"
+apt-get update
+apt-get install -y "$work/package.deb"

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "wine",
+  "name": "Wine Stable",
+  "description": "Install WineHQ to run Windows applications.",
+  "script": "install-wine-stable-from-wineHQ.sh",
+  "network": "required",
+  "privilege": "root",
+  "supported_versions": [
+    "22.04",
+    "24.04",
+    "26.04"
+  ],
+  "operation": "install",
+  "requires_restart": false,
+  "interactive": false,
+  "apt": true,
+  "disk_mb": 2500,
+  "commands": [
+    "wget",
+    "gpg",
+    "dpkg",
+    "apt-get"
+  ],
+  "packages": [
+    "winehq-stable"
+  ],
+  "architecture": "amd64"
+}

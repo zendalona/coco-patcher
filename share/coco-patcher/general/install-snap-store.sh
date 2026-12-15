@@ -1,4 +1,5 @@
 #!/bin/bash
-pkexec snap install snap-store
-echo "Press any key to Quit"
-read -n 1
+set -euo pipefail
+
+snap install snap-store
+snap list snap-store

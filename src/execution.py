@@ -1,0 +1,95 @@
+"""Admission checks and dispatch. Only the installed helper calls execute_root."""
+import fcntl
+import os
+import subprocess
+from contextlib import contextmanager
+
+from catalog import (DATA, LIB, ID, INSTALLED, discover, installed, requirements,
+                     package_version, system_version)
+
+UPDATE = dict(id='self-update', name='Coco-Patcher', privilege='root',
+              operation='update', network='required', requires_restart=False,
+              disk_mb=64, commands=['apt-get', 'apt-cache', 'dpkg'], apt=True)
+
+
+@contextmanager
+def exclusive(directory):
+    # Package-owned directories are shared across sessions and cannot be unlinked
+    # by the desktop user. Closing the last descriptor releases the kernel lock.
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('Another Coco-Patcher operation is running.') from None
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def lookup(key, trusted):
+    if ID.fullmatch(key) and system_version()[0]:
+        if key == UPDATE['id']:
+            return UPDATE
+        p = discover(trusted=trusted).get(key)
+        if p:
+            return p
+    raise ValueError('Patch missing, unsafe or incompatible with this operating system.')
+
+
+def candidate():
+    current = package_version()
+    if current == 'development':
+        return False
+    reply = subprocess.check_output(['apt-cache', 'policy', 'coco-patcher'],
+                                    env=dict(os.environ, LC_ALL='C'), text=True, timeout=15)
+    for line in reply.splitlines():
+        if line.strip().startswith('Candidate:'):
+            version = line.split()[-1]
+            return version != '(none)' and subprocess.call(
+                ['dpkg', '--compare-versions', version, 'gt', current]) == 0
+    return False
+
+
+def execute_root(key):
+    if os.geteuid() or not INSTALLED:
+        raise ValueError('Use the installed administrative helper.')
+    with exclusive(LIB) as guard:
+        p = lookup(key, True)
+        if p['privilege'] not in ('mixed', 'root'):
+            raise ValueError('This patch cannot run as administrator.')
+        requirements(p)
+        if p is UPDATE:
+            print('Checking for Coco-Patcher updates…', flush=True)
+            refresh = subprocess.call(
+                ['apt-get', '-o', 'Acquire::Retries=1', '-o', 'Acquire::http::Timeout=15',
+                 '-o', 'Acquire::https::Timeout=15', '-o', 'APT::Update::Error-Mode=any', 'update'],
+                pass_fds=(guard,), stdin=subprocess.DEVNULL)
+            if refresh:
+                return refresh
+            if not candidate():
+                print('Coco-Patcher is up to date.')
+                return 0
+            before = package_version()
+            args = ['apt-get', 'install', '--only-upgrade', '-y', 'coco-patcher']
+        else:
+            args = ['/bin/bash', '-e', str(p['folder'] / p['script'])]
+        code = subprocess.call(args, pass_fds=(guard,),
+                               stdin=None if p.get('interactive') else subprocess.DEVNULL)
+        if code:
+            return code
+        if p is UPDATE and (not installed('coco-patcher') or package_version() == before):
+            raise ValueError('Coco-Patcher did not update.')
+        for pkg in p.get('packages', []):
+            if not installed(pkg):
+                raise ValueError(f'Package verification failed: {pkg}')
+    return 0
+
+
+def steps(p):
+    if p['privilege'] != 'user':
+        if not INSTALLED:
+            raise ValueError('Install the Debian package before applying administrative patches.')
+        yield ['/usr/bin/pkexec', '--disable-internal-agent', str(LIB / 'privileged-helper'), p['id']]
+    if p['privilege'] != 'root':
+        yield ['/bin/bash', '-e', str(p['folder'] / p.get('user_script', p['script']))]

@@ -1,3 +1,20 @@
+coco-patcher (3.0.0) UNRELEASED; urgency=medium
+
+  * Introduce the GTK 4 patch browser and isolated Polkit worker.
+  * Match the desktop launcher and dock icon to the GTK application ID.
+  * Authenticate before checking connectivity and restart directly after
+    successful self-updates. Use the shared helper for offline Safe Graphics.
+  * Add the official Telegram Desktop installer for Linux amd64.
+  * Use the shared Polkit helper for Chrome, LIOS, Snap Store, Theeram,
+    TeamViewer, Wine, IBus Braille, Snakes and Ladders and Maths Tutor.
+  * Run patches in the terminal used to launch Coco-Patcher.
+  * Reload after a reinstall when idle and handle lost terminal input.
+  * Present the result dialog first and announce its full message.
+  * Make the version and connectivity warning keyboard accessible.
+  * Show all patches in one list and mark internet requirements when offline.
+
+ -- Mukthar <musthafalmukthar7@gmail.com>  Tue, 15 Dec 2026 10:00:00 +0530
+
 coco-patcher (0.2.5.6) resolute; urgency=medium
 
   * Add Google Chrome installation script.

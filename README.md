@@ -1,96 +1,46 @@
-# What is Coco-Patcher ?
-A small software through which one can run accessibility related scripts in Accessible-Coconut OS.
+# Coco-Patcher
 
+Coco-Patcher helps Accessible Coconut users find and apply patches.
+See the [design overview](docs/design.md) for accessibility, authentication
+and automatic updates.
 
-# Updating Coco-Patcher
+## Add a patch
 
-Follow these steps to update, build, and publish a new version of Coco-Patcher to the Launchpad PPA.
+See [How to add a Coco-Patcher patch](docs/writing-patches/README.md) for
+the Polkit setup, matching Bash and JSON templates, and validation commands.
 
-## Prerequisites
+## Preview the browser
 
-Install the required packaging tools:
+On Ubuntu with Python 3.10+, python3-gi and gir1.2-gtk-4.0, run
+`./coco-patcher` from this directory as a desktop user. The preview uses this
+checkout's metadata. Patches using the shared Polkit helper and self-update
+require the installed Debian package.
 
-```bash
-sudo apt-get install debhelper devscripts
+Use Ctrl+F to search, Tab and Shift+Tab to navigate, arrow keys to select
+a patch and Ctrl+Q to quit when idle. Press Enter or Space on a focused
+patch to apply it immediately.
+
+## Build and install for testing
+
+Install debhelper and dpkg-dev. From a clean development checkout run
+
+```sh
+dpkg-buildpackage -us -uc -b
+sudo apt install ../coco-patcher_3.0.0_all.deb
+coco-patcher
 ```
 
-## Steps
+Run the app as a normal desktop user. It reuses the launch terminal or
+opens one when necessary. Test this development build in a disposable VM
+because installation can replace an existing release.
 
-### 1. Create a Packaging Workspace
+## Tests
 
-```bash
-mkdir packaging
-cd packaging
+```sh
+PYTHONPATH=src /usr/bin/python3 -m unittest discover -s tests -v
+desktop-file-validate share/applications/org.zendalona.CocoPatcher.desktop
+xmllint --noout polkit/*.policy
 ```
 
-### 2. Clone the Repository
-
-```bash
-git clone https://github.com/zendalona/coco-patcher.git
-cd coco-patcher
-```
-
-### 3. Switch to the Target Branch
-
-```bash
-git checkout jammy
-```
-
-### 4. Update the Source Code
-
-Add or update the required scripts and make any necessary changes.
-
-### 5. Update the Debian Changelog
-
-Use `dch` to create a new changelog entry and update the package version:
-
-```bash
-dch
-```
-
-### 6. Commit and Push Changes
-
-Commit your changes and push them to GitHub:
-
-```bash
-git add .
-git commit -m "Update package version"
-git push origin jammy
-```
-
-### 7. Build the Source Package
-
-Build the source package using your GPG key:
-
-```bash
-debuild -S -kYOURKEY
-```
-
-Replace `YOURKEY` with your GPG key ID.
-
-### 8. Return to the Workspace Directory
-
-```bash
-cd ..
-```
-
-### 9. Upload the Package to Launchpad PPA
-
-Upload the generated source package to the Coco-Patcher PPA:
-
-```bash
-dput ppa:nalin-x-linux/coco-patcher-jammy <source-package>.changes
-```
-
-Replace `<source-package>.changes` with the generated `.changes` file, for example:
-
-```bash
-dput ppa:nalin-x-linux/coco-patcher-jammy coco-patcher_0.2.1.1_source.changes
-```
-
-## Notes
-
-- Always update the Debian changelog before building the package.
-- Ensure all changes are committed and pushed before uploading to the PPA.
-- Verify that the correct branch is checked out before making changes.
-- Make sure your GPG key is registered with Launchpad and available locally.
+The UI suite requires a GTK display. The tests use harmless fixture commands
+and mocks for package management.
