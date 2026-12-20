@@ -41,6 +41,21 @@ class Browser(unittest.TestCase):
         self.assertEqual([row.patch for row in w.rows if row.get_child_visible()], w.patches)
         self.assertTrue(all(row.get_header() is None for row in w.rows))
 
+    def test_unsupported_system_focuses_warning_and_blocks_apply(self):
+        with patch('main.Network'), patch('main.INSTALLED', False), \
+                patch('main.system_version', return_value=('', '')):
+            w = Window(self.app)
+        self.addCleanup(w.destroy)
+        w.present()
+        drain()
+        for state in (False, True):
+            w.connectivity(state)
+            self.assertEqual(w.results.get_visible_child(), w.empty)
+            self.assertEqual(w.get_focus(), w.empty)
+            self.assertIn('Patches are unavailable', w.empty.get_text())
+            self.assertIn('22.04, 24.04, 26.04', w.empty.get_text())
+            self.assertFalse(w.apply.get_sensitive())
+
     def test_offline_and_reconnect(self):
         w = self.win
         w.connectivity(False)

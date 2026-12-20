@@ -22,16 +22,20 @@ FIELDS = {
 
 
 def system_version():
-    release = platform.freedesktop_os_release()
+    try:
+        release = platform.freedesktop_os_release()
+    except (OSError, UnicodeError):
+        return '', ''
     base = release.get('UBUNTU_VERSION_ID') or release.get('VERSION_ID', '')
+    if base not in RELEASES:
+        return '', ''
     try:
         info = Path('/usr/share/Coconut/customization_details.text').read_text()
     except (OSError, UnicodeError):
         info = ''
     match = re.search(r'Version Accessible-Coconut[^\n]*?(\d{2}\.\d{2}(?:\.\d+)?)', info)
-    coconut = match[1] if match else base
-    if coconut[:5] != base or base not in RELEASES:
-        return '', ''
+    # Remastered images can retain customization details from an older release.
+    coconut = match[1] if match and match[1].startswith(base + '.') else base
     return base, coconut
 
 

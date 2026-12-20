@@ -80,6 +80,30 @@ class Catalog(unittest.TestCase):
                 self.assertIsNone(outcomes.snapshot(patches[key]))
             query.assert_not_called()
 
+    def test_stale_coconut_version_uses_ubuntu_catalog(self):
+        self.file.write_text(json.dumps(dict(self.p, supported_versions=['26.04'])))
+        stale = self.base / '24.04'
+        stale.mkdir()
+        # An invalid override would suppress the general patch if loaded.
+        (stale / 'demo.json').write_text('{}')
+        original = Path.read_text
+        def read(path, *args, **kwargs):
+            if path == Path('/usr/share/Coconut/customization_details.text'):
+                return 'Version Accessible-Coconut 24.04'
+            return original(path, *args, **kwargs)
+        with patch('catalog.platform.freedesktop_os_release', return_value={'VERSION_ID': '26.04'}), \
+                patch.object(Path, 'read_text', read):
+            self.assertEqual(catalog.system_version(), ('26.04', '26.04'))
+            self.assertIn('demo', catalog.discover(self.base, False))
+
+    def test_coconut_version_cannot_override_ubuntu_support(self):
+        for base, coconut, expected in [('26.04', '26.04.1', ('26.04', '26.04.1')),
+                                         ('26.04', '', ('26.04', '26.04')),
+                                         ('20.04', '26.04', ('', ''))]:
+            with patch('catalog.platform.freedesktop_os_release', return_value={'VERSION_ID': base}), \
+                    patch.object(Path, 'read_text', return_value='Version Accessible-Coconut ' + coconut):
+                self.assertEqual(catalog.system_version(), expected)
+
     def test_migration(self):
         for version in catalog.RELEASES:
             patches = catalog.discover(versions=(version, version))

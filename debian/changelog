@@ -1,19 +1,29 @@
-coco-patcher (3.0.0) UNRELEASED; urgency=medium
+coco-patcher (3.0.1) resolute; urgency=medium
 
-  * Introduce the GTK 4 patch browser and isolated Polkit worker.
-  * Match the desktop launcher and dock icon to the GTK application ID.
-  * Authenticate before checking connectivity and restart directly after
-    successful self-updates. Use the shared helper for offline Safe Graphics.
+  * Use the Ubuntu base release when Accessible Coconut customization
+    details report a different release. Keep compatible patches available.
+  * Explain why patches are unavailable and list supported Ubuntu releases
+    when the base release is unsupported or cannot be detected.
+  * Add regression tests for release detection and patch availability.
+
+ -- Mukthar <musthafalmukthar7@gmail.com>  Sun, 20 Dec 2026 20:44:55 +0530
+
+coco-patcher (3.0.0) resolute; urgency=medium
+
+  * Replace Zenity with an accessible GTK 4 browser and a searchable
+    patch list. Support Enter and Space to apply the focused patch.
+  * Load patch metadata from JSON and show internet requirements offline.
+  * Authenticate through Polkit before checking for automatic APT updates.
+    Restart after an upgrade and reload when idle after a reinstall.
+  * Use the shared Polkit helper for privileged patches, including offline
+    Safe Graphics Mode. Reuse the launch terminal for script interaction.
+  * Wait for package manager locks and allow users to cancel the wait.
   * Add the official Telegram Desktop installer for Linux amd64.
-  * Use the shared Polkit helper for Chrome, LIOS, Snap Store, Theeram,
-    TeamViewer, Wine, IBus Braille, Snakes and Ladders and Maths Tutor.
-  * Run patches in the terminal used to launch Coco-Patcher.
-  * Reload after a reinstall when idle and handle lost terminal input.
-  * Present the result dialog first and announce its full message.
-  * Make the version and connectivity warning keyboard accessible.
-  * Show all patches in one list and mark internet requirements when offline.
+  * Distinguish new installations, upgrades and up-to-date packages.
+    Announce results and close the error dialog after saving a report.
+  * Match the desktop launcher and dock icon to the GTK application ID.
 
- -- Mukthar <musthafalmukthar7@gmail.com>  Tue, 15 Dec 2026 10:00:00 +0530
+ -- Mukthar <musthafalmukthar7@gmail.com>  Tue, 15 Dec 2026 17:28:43 +0530
 
 coco-patcher (0.2.5.6) resolute; urgency=medium
 

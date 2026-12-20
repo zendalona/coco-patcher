@@ -1,9 +1,11 @@
-# Coco-Patcher 3.0.0 design
+# Coco-Patcher 3.0.1 design
 
 ## Patch browser
 
 The GTK 4 browser runs as the desktop user. It loads local JSON metadata
-for the installed Ubuntu and Accessible Coconut versions. All compatible
+for the Ubuntu base release. A matching Accessible Coconut point release
+can supply additional patches. If its version is missing or conflicts with
+Ubuntu, the browser uses the general and Ubuntu release folders. All compatible
 patches appear in one searchable list before the first network check.
 
 Connectivity is checked every five seconds. When offline, the browser

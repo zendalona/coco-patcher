@@ -5,7 +5,7 @@ import gi
 
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gtk, Gdk, Gio, GLib
-from catalog import (AptBusy, DATA, LIB, INSTALLED, check_apt, discover, installed, online,
+from catalog import (AptBusy, DATA, LIB, INSTALLED, RELEASES, check_apt, discover, installed, online,
                      package_version, system_version, requirements)
 from dialogs import acknowledge
 from execution import UPDATE, exclusive
@@ -15,6 +15,8 @@ APP_ID = 'org.zendalona.CocoPatcher'
 VERTICAL = Gtk.Orientation.VERTICAL
 WARNING = 'No internet connection. Some patches require an internet connection.'
 REQUIRED = 'Internet required.'
+UNSUPPORTED = ('Patches are unavailable because Coco-Patcher could not detect a supported '
+               'Ubuntu release. Supported versions are ' + ', '.join(RELEASES) + '.')
 
 
 def named(widget, name):
@@ -32,8 +34,9 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Coco-Patcher', default_width=660, default_height=620)
         self.version = package_version()
-        self.system = system_version()[1]
-        self.patches = sorted(discover().values(), key=lambda p: p['name'].casefold())
+        versions = system_version()
+        self.system = versions[1]
+        self.patches = sorted(discover(versions=versions).values(), key=lambda p: p['name'].casefold())
         self.busy = False
         self.patch_timer = None
         # A restart immediately after an upgrade belongs to the same launch.
@@ -108,7 +111,8 @@ class Window(Gtk.ApplicationWindow):
         keys.connect('key-pressed', self.shortcuts)
         self.add_controller(keys)
         self.filter_rows(announce=False)
-        self.search.grab_focus()
+        self.search.set_sensitive(bool(self.system))
+        (self.search if self.system else self.empty).grab_focus()
         self.startup = None
         self.starting = INSTALLED and not self.checked
         if self.starting:
@@ -241,7 +245,7 @@ class Window(Gtk.ApplicationWindow):
         self.rows.unselect_all()
         self.rows.invalidate_filter()
         visible = [row for row in self.rows if row.get_child_visible()]
-        message = 'No patches found'
+        message = 'No patches found' if self.system else UNSUPPORTED
         self.empty.set_text(message)
         named(self.empty, message)
         self.results.set_visible_child(self.rows if visible else self.empty)
@@ -261,7 +265,7 @@ class Window(Gtk.ApplicationWindow):
             self.cancel.set_sensitive(True)
         self.connected = connected
         if connected and self.warning.has_focus():
-            self.search.grab_focus()
+            (self.search if self.system else self.empty).grab_focus()
         self.warning.set_visible(not connected)
         self.update_descriptions()
         if not first or not connected:
@@ -302,7 +306,7 @@ class Window(Gtk.ApplicationWindow):
         if self.busy:
             return
         row = self.rows.get_selected_row()
-        reason = '' if self.system else 'This operating system version is unsupported.'
+        reason = ''
         if row:
             try:
                 with exclusive(DATA), exclusive(LIB):
@@ -320,7 +324,8 @@ class Window(Gtk.ApplicationWindow):
         if self.status.get_text() != message:
             self.status.set_text(message)
         self.status.set_visible(bool(message))
-        self.apply.set_sensitive(bool(row and not reason and (self.connected or not row.patch['internet'])))
+        self.apply.set_sensitive(bool(self.system and row and not reason
+                                      and (self.connected or not row.patch['internet'])))
 
     def retry_validation(self):
         self.retry = None
