@@ -30,11 +30,11 @@ def system_version():
     if base not in RELEASES:
         return '', ''
     try:
-        info = Path('/usr/share/Coconut/customization_details.text').read_text()
+        info = Path('/usr/share/Coconut/Version Info.txt').read_text()
     except (OSError, UnicodeError):
         info = ''
-    match = re.search(r'Version Accessible-Coconut[^\n]*?(\d{2}\.\d{2}(?:\.\d+)?)', info)
-    # Remastered images can retain customization details from an older release.
+    match = re.search(r'\bAccessible-Coconut[ \t]+(\d{2}\.\d{2}(?:\.\d+)?)(?=\s|$)', info)
+    # Remastered images can retain version information from an older release.
     coconut = match[1] if match and match[1].startswith(base + '.') else base
     return base, coconut
 

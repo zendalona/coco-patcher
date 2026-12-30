@@ -3,8 +3,11 @@ gi.require_version("Gtk", "4.0")
 from datetime import datetime
 from gi.repository import Gtk, Gio, GLib, Gdk
 
+from diagnostics import failure_reason, safe_details
+
 
 def report(version, system, patch, code, details):
+    details = safe_details(details)
     now = datetime.now().astimezone()
     return (f'Coco-Patcher {version}\nOS: {system}\nPatch: {patch["name"]} ({patch["id"]})\n'
             f'Date: {now.isoformat(timespec="seconds")}\nExit code: {code}\n{details}')
@@ -42,12 +45,16 @@ def acknowledge(parent, patch, code, details, done):
     name = patch['name']
     if code:
         title = 'Patch Failed'
-        reason = {125: 'The terminal disconnected.', 126: 'Authentication was cancelled.',
-                  127: 'Authorization was denied or a required command is missing.'}.get(
-                      code, 'The operation could not complete.')
-        if code == 1 and details.startswith(('No internet', 'Another ', 'Install the Debian',
-                                              'Start Coco-Patcher', 'Insufficient ', 'Required ')):
-            reason = details.splitlines()[0]
+        details = safe_details(details)
+        reason = failure_reason(code, details)
+        if patch['id'] == 'hear2read':
+            for line in details.splitlines():
+                if line.startswith('ERROR: Partial installation. Missing voices:'):
+                    title = 'Installation Partially Completed'
+                    reason = line.removeprefix('ERROR: Partial installation. ')
+                    break
+                if line.startswith('ERROR: Missing voices:'):
+                    reason = line.removeprefix('ERROR: ')
         message = f'{name}\n{reason}'
     elif details == 'current':
         title = 'Already Up to Date'
@@ -56,7 +63,7 @@ def acknowledge(parent, patch, code, details, done):
         title = 'Already Installed'
         message = f'{name} is already installed. The version has not changed.'
     else:
-        operation = details if details in ('install', 'update') else patch['operation']
+        operation = details if details in ('install', 'update', 'applied') else patch['operation']
         title, action = {'install': ('Installation Completed', 'installed'),
                          'update': ('Update Completed', 'updated')}.get(
                              operation, ('Patch Applied Successfully', 'applied'))
@@ -76,9 +83,12 @@ def acknowledge(parent, patch, code, details, done):
     buttons = Gtk.Box(spacing=12, halign=Gtk.Align.END)
     if code:
         text = report(parent.version, parent.system, patch, code, details or reason)
-        expander = Gtk.Expander(label='Error Details')
+        expander = Gtk.Expander(label='Error Details', receives_default=True)
         view = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        view.get_buffer().set_text(text)
+        buffer = view.get_buffer()
+        buffer.set_text(text)
+        # Start keyboard and screen reader navigation at the report heading.
+        buffer.place_cursor(buffer.get_start_iter())
         view.update_property([Gtk.AccessibleProperty.LABEL], ['Error details'])
         expander.set_child(Gtk.ScrolledWindow(child=view, min_content_height=155, vexpand=True))
         box.append(expander)
@@ -89,8 +99,18 @@ def acknowledge(parent, patch, code, details, done):
     buttons.append(ok)
     box.append(buttons)
     ok.connect('clicked', lambda _: dialog.close())
-    keys = Gtk.EventControllerKey()
-    keys.connect('key-pressed', lambda _, key, *args: key == Gdk.KEY_Escape and (dialog.close() or True))
+
+    def handle_key(_, key, keycode, state):
+        if key == Gdk.KEY_Escape:
+            dialog.close()
+            return True
+        if code and key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and expander.has_focus():
+            expander.set_expanded(not expander.get_expanded())
+            return True
+        return False
+
+    keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+    keys.connect('key-pressed', handle_key)
     dialog.add_controller(keys)
     dialog.connect('close-request', lambda _: GLib.idle_add(done) and False)
     dialog.set_default_widget(ok)

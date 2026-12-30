@@ -73,12 +73,47 @@ class Catalog(unittest.TestCase):
             (target / 'Updater').write_text('new')
             self.assertEqual(outcomes.outcome(p, before, b''), 'update')
 
-    def test_untracked_patches_keep_original_results(self):
+    def test_local_installation_results(self):
         patches = catalog.discover(versions=('26.04', '26.04'))
-        with patch('outcomes.query') as query:
-            for key in ('hear2read', 'gemma', 'llama', 'safe-graphics'):
-                self.assertIsNone(outcomes.snapshot(patches[key]))
-            query.assert_not_called()
+        self.assertIsNone(outcomes.snapshot(patches['safe-graphics']))
+        for key, program, model in [
+                ('llama', 'AI_Models/launch_ai.sh', 'AI_Models/demo.gguf'),
+                ('hear2read', '.local/libexec/speech-dispatcher-modules/sd_hear2read',
+                 '.local/share/hear2read/Voices/ml-test.onnx')]:
+            app = self.base / program
+            voice = self.base / model
+            with self.subTest(key=key), patch('outcomes.Path') as paths:
+                paths.home.return_value = self.base
+                paths.side_effect = lambda path: self.base / path.lstrip('/')
+                item = patches[key]
+                before = outcomes.snapshot(item)
+                self.assertEqual(before, ('',))
+                app.parent.mkdir(parents=True, exist_ok=True)
+                app.write_bytes(b'version one')
+                self.assertEqual(outcomes.outcome(item, before, b''), 'install')
+                before = outcomes.snapshot(item)
+                self.assertEqual(outcomes.outcome(item, before, b''), 'unchanged')
+                app.write_bytes(b'version two')
+                self.assertEqual(outcomes.outcome(item, before, b''), 'update')
+                before = outcomes.snapshot(item)
+                voice.parent.mkdir(parents=True, exist_ok=True)
+                voice.write_bytes(b'model')
+                self.assertEqual(outcomes.outcome(item, before, b''), 'update')
+                self.assertEqual(outcomes.outcome(item, None, b''), 'applied')
+
+    def test_gemma_result_uses_model_ids(self):
+        item = dict(id='gemma', operation='install')
+        launcher = self.base / 'launcher'
+        with patch('outcomes.Path', return_value=launcher), patch('outcomes.query') as query:
+            before = outcomes.snapshot(item)
+            launcher.write_text('launcher')
+            query.return_value.stdout = 'gemma:test abc 5GB yesterday'
+            self.assertEqual(outcomes.outcome(item, before, b''), 'install')
+            before = outcomes.snapshot(item)
+            query.return_value.stdout = 'gemma:test abc 5GB today'
+            self.assertEqual(outcomes.outcome(item, before, b''), 'unchanged')
+            query.return_value.stdout = 'gemma:test def 5GB today'
+            self.assertEqual(outcomes.outcome(item, before, b''), 'update')
 
     def test_stale_coconut_version_uses_ubuntu_catalog(self):
         self.file.write_text(json.dumps(dict(self.p, supported_versions=['26.04'])))
@@ -88,8 +123,8 @@ class Catalog(unittest.TestCase):
         (stale / 'demo.json').write_text('{}')
         original = Path.read_text
         def read(path, *args, **kwargs):
-            if path == Path('/usr/share/Coconut/customization_details.text'):
-                return 'Version Accessible-Coconut 24.04'
+            if path == Path('/usr/share/Coconut/Version Info.txt'):
+                return 'Accessible-Coconut 24.04.2 LTS'
             return original(path, *args, **kwargs)
         with patch('catalog.platform.freedesktop_os_release', return_value={'VERSION_ID': '26.04'}), \
                 patch.object(Path, 'read_text', read):
@@ -101,8 +136,17 @@ class Catalog(unittest.TestCase):
                                          ('26.04', '', ('26.04', '26.04')),
                                          ('20.04', '26.04', ('', ''))]:
             with patch('catalog.platform.freedesktop_os_release', return_value={'VERSION_ID': base}), \
-                    patch.object(Path, 'read_text', return_value='Version Accessible-Coconut ' + coconut):
+                    patch.object(Path, 'read_text', return_value=f'Accessible-Coconut {coconut} Beta LTS'):
                 self.assertEqual(catalog.system_version(), expected)
+
+    def test_version_info_source_and_fallback(self):
+        with patch('catalog.platform.freedesktop_os_release', return_value={'VERSION_ID': '26.04'}), \
+                patch.object(Path, 'read_text', autospec=True) as read:
+            read.return_value = 'Accessible-Coconut 26.04.1 Beta LTS\n'
+            self.assertEqual(catalog.system_version(), ('26.04', '26.04.1'))
+            read.assert_called_once_with(Path('/usr/share/Coconut/Version Info.txt'))
+            read.side_effect = FileNotFoundError
+            self.assertEqual(catalog.system_version(), ('26.04', '26.04'))
 
     def test_migration(self):
         for version in catalog.RELEASES:
@@ -257,6 +301,13 @@ esac
         self.assertEqual(data,'Error: disk full')
         self.assertIn('Exit code: 5',report('1','22.04',self.p,5,data))
 
+    def test_sensitive_reports(self):
+        for label in ('PIN', 'user_pin', 'passcode', 'pass code', 'OTP', 'verification code',
+                      'security code', 'password', 'token', 'one-time code'):
+            text = f'Error: {label}: 123456\nError: Disk full'
+            self.assertEqual(terminal.clean(text.encode()), 'Error: Disk full')
+            self.assertNotIn('123456', report('1', '26.04', self.p, 1, text))
+
     def test_root_dispatch_and_postcheck(self):
         p = self.load()['demo']
         with patch('execution.INSTALLED', True), patch('execution.os.geteuid', return_value=0), \
@@ -275,7 +326,7 @@ esac
         a,b = socket.socketpair()
         b.close()
         with a:
-            code = terminal.run_step(['/bin/bash','-c','sleep .05; exit 19'], a, bytearray())
+            code = terminal.run_step(['/bin/bash','-c','sleep .05; exit 19'], a, bytearray(), interactive=False)
             self.assertEqual(code,19)
 
     def test_abnormal_exit(self):
@@ -287,7 +338,7 @@ esac
         with patch('execution.INSTALLED',True), patch('execution.os.geteuid',return_value=0), \
                 patch('execution.lookup',return_value=execution.UPDATE), patch('execution.requirements'), \
                 patch('execution.candidate',return_value=True), patch('execution.installed',return_value=True), \
-                patch('execution.subprocess.call',return_value=0) as run, \
+                patch('execution.run_update_apt',return_value=0) as run, \
                 patch('execution.package_version',side_effect=['1','2']):
             self.assertEqual(execution.execute_root('self-update'),0)
             self.assertEqual(run.call_count, 2)
@@ -325,13 +376,30 @@ esac
         with a:
             code = terminal.run_step(['/bin/bash', '-c',
                 'read -t 2 first || :; read -t 2 second; exit $?'], a, bytearray())
-            self.assertEqual(code, 1)
+            self.assertEqual(code, 125)
+
+    def test_disconnect_overrides_ignored_prompt_error(self):
+        a, b = socket.socketpair()
+        b.close()
+        with a:
+            code = terminal.run_step(['/bin/bash', '-c', 'read -t 2 answer || true'], a, bytearray())
+            self.assertEqual(code, 125)
+
+    def test_lock_after_preflight(self):
+        with patch('execution.subprocess.run') as run, patch('execution.sys.stderr'):
+            for message in ('Could not get lock /var/lib/dpkg/lock-frontend',
+                            'Unable to lock directory /var/lib/apt/lists/, is another process using it?'):
+                run.return_value = Mock(stderr='E: ' + message, returncode=100)
+                with self.assertRaises(catalog.AptBusy):
+                    execution.run_update_apt(['apt-get', 'update'], 3)
+            run.return_value = Mock(stderr='E: repository unavailable', returncode=100)
+            self.assertEqual(execution.run_update_apt(['apt-get', 'update'], 3), 100)
 
     def test_startup_refresh_and_version_check(self):
         with patch('execution.INSTALLED', True), patch('execution.os.geteuid', return_value=0), \
                 patch('execution.lookup', return_value=execution.UPDATE), patch('execution.requirements'), \
                 patch('execution.candidate', return_value=False) as candidate, \
-                patch('execution.subprocess.call', return_value=0) as run:
+                patch('execution.run_update_apt', return_value=0) as run:
             self.assertEqual(list(execution.steps(execution.UPDATE)), [[
                 '/usr/bin/pkexec', '--disable-internal-agent',
                 str(catalog.LIB / 'privileged-helper'), 'self-update']])
@@ -344,6 +412,42 @@ esac
             self.assertEqual(execution.execute_root('self-update'), 100)
             candidate.assert_not_called()
 
+    def test_hear2read_selected_voices(self):
+        p = catalog.discover(versions=('26.04', '26.04'))['hear2read']
+        script = (p['folder'] / p['script']).read_text()
+        # Only load the two read-only checks, never the system installer.
+        def function(name):
+            start = script.index(name + '() {')
+            return script[start:script.index('\n}', start) + 2]
+        check = '\n'.join([function('is_voice_installed'), function('verify_selected_voices'),
+                           'declare -A LANG_NAMES=([ml]=Malayalam [hi]=Hindi)',
+                           'verify_selected_voices'])
+        (self.base / 'hi-test.onnx').write_bytes(b'model')
+        (self.base / 'ml-test.onnx').touch()
+        def verify(codes):
+            return subprocess.run(['/bin/bash', '-ec', check], capture_output=True,
+                                  env=dict(SELECTED_CODES=codes, VOICES_DIR_SYS=str(self.base),
+                                           VOICES_DIR_USER=str(self.base / 'user')))
+        self.assertNotEqual(verify('ml').returncode, 0)
+        partial = verify('hi ml')
+        self.assertNotEqual(partial.returncode, 0)
+        self.assertIn('Partial installation. Missing voices: Malayalam', terminal.clean(partial.stderr))
+        (self.base / 'ml-test.onnx').write_bytes(b'model')
+        self.assertEqual(verify('hi ml').returncode, 0)
+        self.assertEqual(verify('').returncode, 0)
+
+    def test_hear2read_progress_cannot_mask_failure(self):
+        p = catalog.discover(versions=('26.04', '26.04'))['hear2read']
+        script = (p['folder'] / p['script']).read_text()
+        dispatch = script[script.index('if [ -n "$DISPLAY"', script.index('# RUN PIPELINE')):]
+        # Simulate a progress viewer that consumes the error and exits successfully.
+        fixture = 'python3() { cat; }\nrun_installation_pipeline() { echo ERROR; return 1; }\n'
+        for display in ('', ':test'):
+            result = subprocess.run(['/bin/bash', '-ec', fixture + dispatch],
+                                    env={'DISPLAY': display}, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b'ERROR', result.stdout)
+
     def test_offline_grub_patch(self):
         p = catalog.discover(versions=('26.04', '26.04'))['safe-graphics']
         self.assertFalse(catalog.online(p))
@@ -351,7 +455,7 @@ esac
         script = (p['folder'] / p['script']).read_text()
         # Run a copy with the system path replaced and only fixture tools on PATH.
         self.script.write_text(script.replace('/etc/default/grub', str(config)))
-        for cmd in ('grep', 'sed'):
+        for cmd in ('grep', 'sed', 'mktemp', 'cp', 'mv', 'rm'):
             (self.base / cmd).symlink_to('/usr/bin/' + cmd)
         stub = self.base / 'update-grub'
         stub.write_text('#!/bin/bash\necho updated\n')
@@ -363,6 +467,15 @@ esac
         for _ in range(2):
             self.assertEqual(run().stdout, 'updated\n')
             self.assertEqual(config.read_text(), 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash nomodeset"\n')
+        for quote in ('"', "'"):
+            original = f"GRUB_CMDLINE_LINUX_DEFAULT={quote}quiet splash loglevel=3{quote} # keep\n"
+            config.write_text(original)
+            self.assertEqual(run().returncode, 0)
+            self.assertEqual(config.read_text(), original.replace('loglevel=3', 'loglevel=3 nomodeset'))
+        config.write_text(original)
+        stub.write_text('#!/bin/bash\nexit 1\n')
+        self.assertNotEqual(run().returncode, 0)
+        self.assertEqual(config.read_text(), original)
         config.write_text('custom settings\n')
         self.assertNotEqual(run().returncode, 0)
         self.assertEqual(config.read_text(), 'custom settings\n')

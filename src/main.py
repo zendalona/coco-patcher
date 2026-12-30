@@ -30,6 +30,26 @@ def visual_label(text, *classes):
                      accessible_role=Gtk.AccessibleRole.NONE)
 
 
+class PatchList(Gtk.ListBox):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.connect('move-cursor', self.limit_movement)
+
+    def limit_movement(self, rows, step, count, extend, modify):
+        # GTK binds Home, End and page keys to the same signal as the arrows.
+        if step != Gtk.MovementStep.DISPLAY_LINES:
+            rows.stop_emission_by_name('move-cursor')
+
+    def do_focus(self, direction):
+        if direction in (Gtk.DirectionType.TAB_FORWARD, Gtk.DirectionType.TAB_BACKWARD):
+            # Tab leaves the whole list. Re-enter at the selection from either side.
+            if self.get_focus_child() is not None:
+                return False
+            row = self.get_selected_row() or next((r for r in self if r.get_child_visible()), None)
+            return bool(row and row.grab_focus())
+        return Gtk.ListBox.do_focus(self, direction)
+
+
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Coco-Patcher', default_width=660, default_height=620)
@@ -41,7 +61,7 @@ class Window(Gtk.ApplicationWindow):
         self.patch_timer = None
         # A restart immediately after an upgrade belongs to the same launch.
         self.checked = os.environ.pop('COCO_PATCHER_UPDATED', '') == self.version
-        self.update_waiting = False
+        self.update_timer = None
         self.connected = None
         self.connect('close-request', self.request_close)
         if INSTALLED:
@@ -73,7 +93,7 @@ class Window(Gtk.ApplicationWindow):
         self.search = named(Gtk.SearchEntry(hexpand=True), 'Search patches')
         self.search.set_property('placeholder-text', 'Search patches...')
         layout.append(self.search)
-        self.rows = named(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE,
+        self.rows = named(PatchList(selection_mode=Gtk.SelectionMode.SINGLE,
                                       activate_on_single_click=False), 'Patches')
         self.empty = Gtk.Label(selectable=True, wrap=True, justify=Gtk.Justification.CENTER)
         self.results = Gtk.Stack()
@@ -154,8 +174,7 @@ class Window(Gtk.ApplicationWindow):
             code = process.get_exit_status() if process.get_if_exited() else 1
         except GLib.Error:
             code = 1
-        self.result(code, '')
-
+        self.result('apt-busy' if code == os.EX_TEMPFAIL else code, '')
 
     def cancel_or_close(self, _):
         if self.patch_timer is None:
@@ -199,10 +218,16 @@ class Window(Gtk.ApplicationWindow):
         return True
 
     def shortcuts(self, _, key, code, state):
+        row = self.get_focus()
+        in_list = isinstance(row, Gtk.ListBoxRow) and row.get_parent() == self.rows
+        if in_list and key in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right):
+            return True
+        if in_list and key in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Up, Gdk.KEY_KP_Down):
+            # Modified arrows can move GTK's cursor without changing the selection.
+            return bool(state & Gtk.accelerator_get_default_mod_mask())
         if (key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space, Gdk.KEY_KP_Space)
                 and not state & Gtk.accelerator_get_default_mod_mask()):
-            row = self.get_focus()
-            if isinstance(row, Gtk.ListBoxRow) and row.get_parent() == self.rows:
+            if in_list:
                 if not self.busy and row.get_child_visible():
                     self.rows.select_row(row)
                     self.apply_selected(None)
@@ -279,26 +304,29 @@ class Window(Gtk.ApplicationWindow):
             self.startup = None
 
     def check_update(self):
-        if not (INSTALLED and self.system and self.connected) or self.checked or self.busy:
+        if (not (INSTALLED and self.system and self.connected) or self.checked
+                or self.busy or self.update_timer is not None):
             return
         try:
             with exclusive(DATA), exclusive(LIB):
                 check_apt()
         except (OSError, ValueError):
-            if not self.update_waiting:
-                self.update_waiting = True
-                self.refresh()
-                GLib.timeout_add_seconds(5, self.retry_update)
+            self.wait_for_update()
             return
-        self.update_waiting = False
         self.checked = True
         self.begin(UPDATE)
 
+    def wait_for_update(self):
+        self.checked = False
+        if self.update_timer is None:
+            self.update_timer = GLib.timeout_add_seconds(5, self.retry_update)
+        self.refresh()
+
     def retry_update(self):
-        self.update_waiting = False
+        self.update_timer = None
         if self.get_visible() and not self.checked:
             self.check_update()
-            if not self.update_waiting and not self.busy:
+            if not self.busy:
                 self.refresh()
         return False
 
@@ -318,7 +346,9 @@ class Window(Gtk.ApplicationWindow):
                 reason = str(error)
         if reason and 'Another ' in reason and not getattr(self, 'retry', None):
             self.retry = GLib.timeout_add_seconds(2, self.retry_validation)
-        waiting = self.update_waiting and self.connected
+        if row and row.patch['internet'] and self.connected is False and not reason:
+            reason = 'Connect to the internet to apply ' + row.patch['name'] + '.'
+        waiting = self.update_timer is not None and self.connected
         message = reason or ('Waiting for the package manager to finish before checking for updates.'
                              if waiting else '')
         if self.status.get_text() != message:
@@ -353,6 +383,8 @@ class Window(Gtk.ApplicationWindow):
         patch = self.patch
         text = ('Checking for Coco-Patcher updates…' if patch is UPDATE
                 else 'Running ' + patch['name'] + '…')
+        if patch.get('interactive'):
+            text += ' Check the launch terminal for input.'
         self.status.set_text(text)
         self.status.set_visible(True)
         self.notify_reader(text)
@@ -403,9 +435,6 @@ class Window(Gtk.ApplicationWindow):
             process = Gio.Subprocess.new([sys.executable, str(LIB / 'terminal.py'),
                                           self.patch['id']],
                                          Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDIN_INHERIT)
-            # Keep the parent out of the activation sequence until acknowledgement.
-            if self.patch is not UPDATE:
-                self.hide()
             process.communicate_utf8_async(None, None, self.finished)
         except GLib.Error as error:
             self.result(1, error.message)
@@ -427,6 +456,9 @@ class Window(Gtk.ApplicationWindow):
         if self.patch is UPDATE:
             self.busy = False
             self.cancel.set_sensitive(True)
+            if code == 'apt-busy':
+                self.wait_for_update()
+                return
             if code:
                 message = ('Update cancelled.' if code == 126 else
                            'Could not update Coco-Patcher. Continuing with the installed version.')
@@ -441,9 +473,10 @@ class Window(Gtk.ApplicationWindow):
                         message = 'Restart Coco-Patcher to load the update.'
             self.refresh()
             self.notify_reader(message)
-            if code:
-                self.status.set_text(message)
-                self.status.set_visible(True)
+            if self.status.get_visible():
+                message += ' ' + self.status.get_text()
+            self.status.set_text(message)
+            self.status.set_visible(True)
             return
         acknowledge(self, self.patch, code, details, self.restore)
 

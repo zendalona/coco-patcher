@@ -142,7 +142,7 @@ is_voice_installed() {
     for d in "$VOICES_DIR_SYS" "$VOICES_DIR_USER"; do
         if [ -d "$d" ]; then
             for f in "$d"/"$code"-*.onnx; do
-                if [ -f "$f" ]; then return 0; fi
+                if [ -f "$f" ] && [ -s "$f" ]; then return 0; fi
             done
         fi
     done
@@ -481,11 +481,9 @@ VOICE_SEL_EOF
 fi
 
 if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
-    SELECTED_CODES=$(python3 "$VOICE_SEL_PY" "$DIALOG_TITLE")
-    STATUS=$?
-    if [ $STATUS -ne 0 ]; then
-        echo "Setup cancelled by user."
-        exit 0
+    if ! SELECTED_CODES=$(python3 "$VOICE_SEL_PY" "$DIALOG_TITLE"); then
+        echo "Error: Voice selection cancelled or unavailable." >&2
+        exit 1
     fi
 else
     echo "Console mode: Selecting all Indic languages..."
@@ -987,14 +985,16 @@ class Hear2ReadProgressWindow(Gtk.Window):
     def on_eof(self):
         if not self.is_completed:
             if self.has_error:
-                self.status_label.set_markup("<span color='#d32f2f'><b>Installation Failed</b></span>")
+                partial = (self.last_error_msg or "").startswith("Partial installation.")
+                result = "Installation Partially Completed" if partial else "Installation Failed"
+                self.status_label.set_markup(f"<span color='#d32f2f'><b>{result}</b></span>")
                 self.sub_label.set_text(self.last_error_msg or "Installation could not be completed.")
                 dialog = Gtk.MessageDialog(
                     transient_for=self,
                     modal=True,
                     message_type=Gtk.MessageType.ERROR,
                     buttons=Gtk.ButtonsType.CLOSE,
-                    text="Hear2Read Installation Failed"
+                    text=f"Hear2Read {result}"
                 )
                 err = self.last_error_msg or "An unexpected error occurred during installation."
                 if "authorization" in err.lower() or "privilege" in err.lower() or "root" in err.lower():
@@ -1016,17 +1016,6 @@ class Hear2ReadProgressWindow(Gtk.Window):
                 dialog.destroy()
                 Gtk.main_quit()
             else:
-                # If no error occurred and pipeline finished, check if installation succeeded
-                if self.progress_bar.get_fraction() >= 0.85:
-                    self.on_complete()
-                    return
-                # Check if voice models exist on disk
-                vdirs = ["/usr/share/hear2read/Voices", os.path.expanduser("~/.local/share/hear2read/Voices")]
-                has_voices = any(os.path.isdir(d) and any(f.endswith(".onnx") for f in os.listdir(d)) for d in vdirs)
-                if has_voices:
-                    self.on_complete()
-                    return
-
                 self.status_label.set_markup("<span color='#d32f2f'><b>Installation Incomplete</b></span>")
                 self.sub_label.set_text("Installation process terminated unexpectedly.")
                 dialog = Gtk.MessageDialog(
@@ -1056,6 +1045,8 @@ def main():
     win.show_all()
     win.scrolled_window.set_visible(False)
     Gtk.main()
+    if win.has_error or not win.is_completed:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
@@ -1118,6 +1109,28 @@ stop_audio_ticker() {
 # ==============================================================================
 # STEP 2: STEPPED PROGRESS INSTALLATION PIPELINE
 # ==============================================================================
+# Check the final installation, never the download or staging directory.
+verify_selected_voices() {
+    local code installed=0
+    local -a missing=()
+    for code in $SELECTED_CODES; do
+        if is_voice_installed "$code"; then
+            installed=$((installed + 1))
+        else
+            missing+=("${LANG_NAMES[$code]}")
+        fi
+    done
+    if (( ${#missing[@]} )); then
+        local message="Missing voices: ${missing[*]}"
+        if (( installed )); then
+            message="Partial installation. $message"
+        fi
+        echo "ERROR: $message"
+        echo "ERROR: $message" >&2
+        return 1
+    fi
+}
+
 run_installation_pipeline() {
     echo "5"
     echo "# Step 1/6: Verifying core package and synthesizer engine..."
@@ -1129,6 +1142,7 @@ run_installation_pipeline() {
     printf '#!/bin/sh\nset +e\n' > "$ROOT_SCRIPT"
 
     cleanup_root() {
+        stop_audio_ticker
         [ -n "$SUDO_KEEPALIVE_PID" ] && kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
         rm -f "$ROOT_SCRIPT" 2>/dev/null || true
     }
@@ -1457,30 +1471,26 @@ run_installation_pipeline() {
 
             echo "LOG: Downloading $name from GitHub Releases CDN..."
             if command -v curl >/dev/null 2>&1; then
-                curl -4 -fSL --connect-timeout 10 --speed-limit 1024 --speed-time 20 --max-time 180 --retry 2 -C - -o "$tmp_archive" "$github_url" 2>&1 | grep -v "%" | while read -r dline; do
-                    [ -n "$dline" ] && echo "LOG: $dline"
-                done || true
+                curl -4 -fsSL --connect-timeout 10 --speed-limit 1024 --speed-time 20 \
+                    --max-time 180 --retry 2 -C - -o "$tmp_archive" "$github_url" && downloaded=1
             elif command -v wget >/dev/null 2>&1; then
-                wget -4 -q --connect-timeout=10 --timeout=60 --tries=2 -c -O "$tmp_archive" "$github_url" 2>&1 | while read -r dline; do
-                    [ -n "$dline" ] && echo "LOG: $dline"
-                done || true
+                wget -4 -q --connect-timeout=10 --timeout=60 --tries=2 -c \
+                    -O "$tmp_archive" "$github_url" && downloaded=1
             fi
 
-            if [ -f "$tmp_archive" ] && [ -s "$tmp_archive" ]; then
-                downloaded=1
-            fi
-
-            if [ "$downloaded" -eq 1 ]; then
+            if [ "$downloaded" -eq 1 ] && [ -s "$tmp_archive" ]; then
                 archive_size=$(du -h "$tmp_archive" | cut -f1)
                 echo "LOG: Download completed for $name ($archive_size)."
                 echo "LOG: Extracting $name voice package..."
-                tar -xf "$tmp_archive" -C "$VOICES_STAGING" 2>&1 | while read -r eline; do
-                    echo "LOG: $eline"
-                done || true
+                if ! tar -xf "$tmp_archive" -C "$VOICES_STAGING"; then
+                    rm -f "$tmp_archive"
+                    echo "ERROR: Failed to extract $name voice package."
+                    exit 1
+                fi
                 rm -f "$tmp_archive"
 
                 installed_onnx=$(ls -1 "$VOICES_STAGING"/"$code"-*.onnx 2>/dev/null | head -n 1 || true)
-                if [ -n "$installed_onnx" ]; then
+                if [ -s "$installed_onnx" ]; then
                     onnx_size=$(du -h "$installed_onnx" | cut -f1)
                     echo "LOG: Verified voice model: $(basename "$installed_onnx") ($onnx_size)"
                     SUCCESSFUL_VOICES+=("$name")
@@ -1491,6 +1501,7 @@ run_installation_pipeline() {
                 echo "SOUND"
                 sleep 0.5
             else
+                rm -f "$tmp_archive"
                 FAILED_VOICES+=("$name")
                 echo "LOG: Error: Failed to download $name package from GitHub Releases ($github_url)."
                 echo "ERROR: Failed to download $name voice package."
@@ -1502,19 +1513,11 @@ run_installation_pipeline() {
 
     stop_audio_ticker
 
-    # Validate voice downloads
-    if [ "$TOTAL_NEEDED" -gt 0 ] && [ ${#SUCCESSFUL_VOICES[@]} -eq 0 ]; then
-        EXISTING_VOICE_COUNT=$(ls -1 "$VOICES_DIR_SYS"/*.onnx 2>/dev/null | wc -l)
-        if [ "$EXISTING_VOICE_COUNT" -eq 0 ]; then
-            echo "ERROR: Failed to download voice model(s). Please check your internet connection."
-            echo "LOG: Error: Voice download failed and no existing voice models are installed."
-            exit 1
-        else
-            echo "ERROR: Failed to download requested voice model(s) (${FAILED_VOICES[*]})."
-            echo "LOG: Warning: Retaining previously installed voice models."
-        fi
-    elif [ ${#FAILED_VOICES[@]} -gt 0 ]; then
-        echo "LOG: Warning: Some voice models failed to download: ${FAILED_VOICES[*]}."
+    # A previous installation must never mask a completely failed download.
+    if (( TOTAL_NEEDED && ! ${#SUCCESSFUL_VOICES[@]} )); then
+        echo "ERROR: Missing voices: ${FAILED_VOICES[*]}"
+        echo "ERROR: Missing voices: ${FAILED_VOICES[*]}" >&2
+        exit 1
     fi
 
     # Queue staged voices for system-wide installation
@@ -1598,6 +1601,10 @@ MODULE_CONF
     rm -f "$HOME/.config/speech-dispatcher/modules/hear2read.conf" 2>/dev/null || true
     echo "LOG: Configured hear2read.conf with ${#DISCOVERED_LANGS[@]} configured Indic voice(s)."
     if [ "${#DISCOVERED_LANGS[@]}" -eq 0 ]; then
+        if [ -n "$SELECTED_CODES" ]; then
+            echo "ERROR: No selected voice models were found."
+            exit 1
+        fi
         # ==============================================================================
         # ALL VOICES REMOVED: Clean revert to default eSpeak
         # ==============================================================================
@@ -1997,6 +2004,8 @@ WRAPPER_EOF
         exit 1
     fi
 
+    verify_selected_voices || exit $?
+
     echo "100"
     echo "# Step 6/6: Setup complete! Launching Preferences Manager..."
     echo "LOG: Hear2Read Indic TTS setup finished successfully."
@@ -2011,6 +2020,8 @@ WRAPPER_EOF
 if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
     if python3 -c "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk" 2>/dev/null; then
         run_installation_pipeline | python3 "$PROGRESS_PY" "$PROGRESS_TITLE" "$PROGRESS_SUBTITLE"
+        statuses=("${PIPESTATUS[@]}")
+        exit "$((statuses[0] || statuses[1]))"
     elif command -v zenity >/dev/null 2>&1; then
         run_installation_pipeline | zenity --progress \
             --title="$PROGRESS_TITLE" \
@@ -2018,11 +2029,11 @@ if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
             --percentage=0 \
             --auto-close \
             --width=520
+        statuses=("${PIPESTATUS[@]}")
+        exit "$((statuses[0] || statuses[1]))"
     else
         run_installation_pipeline
     fi
 else
     run_installation_pipeline
 fi
-
-exit 0

@@ -3,7 +3,6 @@ import errno
 import json
 import os
 import pty
-import re
 import select
 import signal
 import sys
@@ -11,6 +10,7 @@ import termios
 import tty
 
 from catalog import AptBusy, DATA, LIB, INSTALLED, installed, requirements
+from diagnostics import safe_details
 from execution import exclusive, lookup, steps
 from outcomes import outcome, snapshot
 
@@ -29,7 +29,7 @@ class LaunchTerminal:
         sys.stderr.buffer.flush()
 
 
-def run_step(args, connection, output):
+def run_step(args, connection, output, *, interactive=True):
     size = termios.tcgetwinsize(0) if hasattr(termios, 'tcgetwinsize') and os.isatty(0) else None
     pid, master = pty.fork()
     if pid == 0:
@@ -85,6 +85,12 @@ def run_step(args, connection, output):
                 else:
                     connection = None
             if len(sources) == 2 and not connection:
+                # A raw prompt cannot use canonical EOF. Hang up its PTY and
+                # still wait for the child before releasing the operation lock.
+                if interactive and not termios.tcgetattr(master)[3] & termios.ICANON:
+                    os.close(master)
+                    master = None
+                    break
                 # Leave the lock held while the child handles terminal loss.
                 eof_retries = 3
                 if termios.tcgetattr(master)[3] & termios.ICANON:
@@ -92,21 +98,15 @@ def run_step(args, connection, output):
     finally:
         if status is None:
             _, status = os.waitpid(pid, 0)
-        os.close(master)
+        if master is not None:
+            os.close(master)
+    if interactive and connection is None:
+        return 125
     return os.waitstatus_to_exitcode(status)
 
 
 def clean(output):
-    # Keep only recognized diagnostics. Arbitrary terminal lines may echo input.
-    lines = []
-    for line in output.decode(errors='replace').splitlines():
-        line = re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', line).strip()
-        if not re.match(r'^(E:|W:|Error|Failed|Unable|dpkg:|apt-get:|wget:|curl:|pkexec|No |Another |Required |Insufficient |Package |Unsafe |Unsupported |Patch |/usr/share/coco-patcher/)', line, re.I):
-            continue
-        if re.search(r'password|passphrase|secret|token|key|cookie|bearer|auth|credential|@|://|/home/|=|[A-Za-z0-9_-]{32}', line, re.I):
-            continue
-        lines.append(''.join(c for c in line if c.isprintable())[:300])
-    return '\n'.join(lines[-20:])
+    return safe_details(output.decode(errors='replace'), terminal=True)
 
 
 def worker(key):
@@ -125,9 +125,11 @@ def worker(key):
         try:
             tty.setraw(0)
             for command in commands:
-                code = run_step(command, connection, output)
+                code = run_step(command, connection, output, interactive=patch.get('interactive', False))
                 if code == os.EX_TEMPFAIL and command[0] == '/usr/bin/pkexec':
                     raise AptBusy('Another package manager is running.')
+                if code == 125:
+                    return [code, 'The terminal disconnected.']
                 if code:
                     return [code, clean(output)]
         finally:

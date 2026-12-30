@@ -1,4 +1,5 @@
 """Run with a display. No patch or network action is allowed in this suite."""
+import os
 import unittest
 from unittest.mock import Mock, patch
 from catalog import AptBusy
@@ -86,6 +87,80 @@ class Browser(unittest.TestCase):
         self.assertTrue(w.shortcuts(None, Gdk.KEY_f, 0, Gdk.ModifierType.CONTROL_MASK))
         self.assertEqual(w.status.get_accessible_role(), Gtk.AccessibleRole.STATUS)
 
+    def test_tab_preserves_patch_for_apply(self):
+        w = self.win
+        w.connectivity(True)
+        row = next(r for r in w.rows if r.patch['id'] == 'lios')
+        row.grab_focus()
+        w.rows.select_row(row)
+        for direction, target in [(Gtk.DirectionType.TAB_FORWARD, w.cancel),
+                                  (Gtk.DirectionType.TAB_FORWARD, w.apply),
+                                  (Gtk.DirectionType.TAB_BACKWARD, w.cancel),
+                                  (Gtk.DirectionType.TAB_BACKWARD, row)]:
+            self.assertTrue(w.child_focus(direction))
+            self.assertEqual(w.get_focus(), target)
+            self.assertEqual(w.rows.get_selected_row(), row)
+        with patch.object(w, 'begin') as begin:
+            w.apply.emit('clicked')
+            begin.assert_called_once_with(row.patch)
+        w.child_focus(Gtk.DirectionType.DOWN)
+        self.assertNotEqual(w.get_focus(), row)
+        self.assertEqual(w.get_focus(), w.rows.get_selected_row())
+
+    def test_enter_toggles_error_details(self):
+        w = self.win
+        w.patch = w.patches[0]
+        w.result(1, 'Test')
+        drain()
+        dialog = next(d for d in Gtk.Window.list_toplevels() if d.get_transient_for() == w)
+        self.addCleanup(dialog.destroy)
+        expander = next(c for c in dialog.get_child() if isinstance(c, Gtk.Expander))
+        expander.grab_focus()
+        keys = next(c for c in dialog.observe_controllers() if isinstance(c, Gtk.EventControllerKey)
+                    and c.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE)
+        for key, expanded in [(Gdk.KEY_Return, True), (Gdk.KEY_KP_Enter, False)]:
+            self.assertTrue(keys.emit('key-pressed', key, 0, Gdk.ModifierType(0)))
+            self.assertEqual(expander.get_expanded(), expanded)
+            self.assertTrue(dialog.get_visible())
+
+    def test_error_details_first_focus_starts_at_top(self):
+        w = self.win
+        w.patch = w.patches[0]
+        w.result(1, '\n'.join(f'Error: diagnostic line {i}' for i in range(20)))
+        drain()
+        dialog = next(d for d in Gtk.Window.list_toplevels() if d.get_transient_for() == w)
+        self.addCleanup(dialog.destroy)
+        expander = next(c for c in dialog.get_child() if isinstance(c, Gtk.Expander))
+        expander.grab_focus()
+        expander.set_expanded(True)
+        drain()
+        scroll = expander.get_child()
+        view = scroll.get_child()
+        self.assertTrue(dialog.child_focus(Gtk.DirectionType.TAB_FORWARD))
+        drain()
+        self.assertEqual(dialog.get_focus(), view)
+        buffer = view.get_buffer()
+        self.assertGreater(buffer.get_line_count(), 20)
+        self.assertEqual(buffer.get_iter_at_mark(buffer.get_insert()).get_offset(), 0)
+        self.assertEqual(scroll.get_vadjustment().get_value(), 0)
+
+    def test_navigation_keys(self):
+        w = self.win
+        w.connectivity(True)
+        row = next(r for r in w.rows if r.patch['id'] == 'lios')
+        row.grab_focus()
+        w.rows.select_row(row)
+        self.assertTrue(w.shortcuts(None, Gdk.KEY_Down, 0, Gdk.ModifierType.CONTROL_MASK))
+        self.assertFalse(w.shortcuts(None, Gdk.KEY_Down, 0, 0))
+        for step in (Gtk.MovementStep.BUFFER_ENDS, Gtk.MovementStep.PAGES):
+            for count in (-1, 1):
+                w.rows.emit('move-cursor', step, count, False, False)
+                self.assertEqual(w.get_focus(), row)
+                self.assertEqual(w.rows.get_selected_row(), row)
+        w.rows.emit('move-cursor', Gtk.MovementStep.DISPLAY_LINES, 1, False, False)
+        self.assertNotEqual(w.get_focus(), row)
+        self.assertEqual(w.get_focus(), w.rows.get_selected_row())
+
     def test_apply_from_focused_row(self):
         w = self.win
         w.connectivity(True)
@@ -136,6 +211,19 @@ class Browser(unittest.TestCase):
             drain()
             self.assertEqual(w.get_focus(), row)
             self.assertFalse(w.busy)
+
+    def test_voice_failures(self):
+        w = self.win
+        w.patch = next(p for p in w.patches if p['id'] == 'hear2read')
+        for prefix, title in [('', 'Patch Failed'),
+                              ('Partial installation. ', 'Installation Partially Completed')]:
+            w.result(1, f'ERROR: {prefix}Missing voices: Malayalam')
+            drain()
+            dialog = next(d for d in Gtk.Window.list_toplevels() if d.get_transient_for() == w)
+            self.assertEqual(dialog.get_title(), title)
+            self.assertIn('Malayalam', dialog.get_child().get_first_child().get_next_sibling().get_text())
+            dialog.close()
+            drain()
 
     def test_package_acknowledgements(self):
         w = self.win
@@ -223,6 +311,40 @@ class Browser(unittest.TestCase):
             self.assertTrue(w.apply.get_sensitive())
             dialog.assert_not_called()
 
+    def test_visible_execution_and_offline_reason(self):
+        w = self.win
+        w.connectivity(False)
+        row = next(r for r in w.rows if r.patch['id'] == 'lios')
+        w.rows.select_row(row)
+        self.assertFalse(w.apply.get_sensitive())
+        self.assertTrue(w.status.get_visible())
+        self.assertIn('internet', w.status.get_text())
+        w.connectivity(True)
+        self.assertFalse(w.status.get_visible())
+        with patch('main.Gio.Subprocess.new') as spawn:
+            w.apply_selected(None)
+            w.run_patch(True)
+            spawn.assert_called_once()
+            self.assertTrue(w.get_visible())
+            self.assertTrue(w.status.get_visible())
+            self.assertIn('Running LIOS', w.status.get_text())
+            self.assertFalse(w.apply.get_sensitive())
+            self.assertFalse(w.rows.get_sensitive())
+            self.assertFalse(w.search.get_sensitive())
+
+    def test_safe_failure_summary(self):
+        w = self.win
+        w.patch = w.patches[0]
+        for code, expected in [(100, 'E: Repository unavailable'), (125, 'terminal disconnected')]:
+            w.result(code, 'Error: PIN: 123456\nW: Warning\nE: Repository unavailable')
+            drain()
+            dialog = next(d for d in Gtk.Window.list_toplevels() if d.get_transient_for() == w)
+            message = dialog.get_child().get_first_child().get_next_sibling().get_text()
+            self.assertIn(expected, message)
+            self.assertNotIn('123456', message)
+            dialog.close()
+            drain()
+
     def test_run_validation(self):
         w = self.win
         w.connectivity(True)
@@ -242,6 +364,9 @@ class Browser(unittest.TestCase):
         loop = GLib.MainLoop()
         GLib.timeout_add(120, loop.quit)
         loop.run()
+        # A headless Broadway session may not deliver another layout frame.
+        if not w.warning.get_height():
+            w.get_child().allocate(w.get_width(), w.get_height(), -1, None)
         self.assertTrue(w.search.is_ancestor(w) and w.get_focus().is_ancestor(w.search))
         self.assertTrue(w.child_focus(Gtk.DirectionType.TAB_BACKWARD))
         self.assertEqual(w.get_focus().get_text(), w.warning.get_text())
@@ -331,8 +456,8 @@ class Browser(unittest.TestCase):
             run.assert_called_once()
 
     def test_no_second_prompt_after_upgrade_restart(self):
-        with patch('main.Network'), patch('main.package_version', return_value='3.0.1'), \
-                patch.dict('os.environ', COCO_PATCHER_UPDATED='3.0.1'), patch('main.INSTALLED', True):
+        with patch('main.Network'), patch('main.package_version', return_value='3.0.2'), \
+                patch.dict('os.environ', COCO_PATCHER_UPDATED='3.0.2'), patch('main.INSTALLED', True):
             w = Window(self.app)
             try:
                 with patch.object(w, 'begin') as begin:
@@ -340,6 +465,32 @@ class Browser(unittest.TestCase):
                     begin.assert_not_called()
             finally:
                 w.destroy()
+
+    def test_late_update_lock_retries_both_paths(self):
+        from main import UPDATE
+        w = self.win
+        w.connectivity(True)
+        for startup in (True, False):
+            w.patch = UPDATE
+            w.checked = w.busy = True
+            process = Mock()
+            with patch('main.INSTALLED', True), patch.object(w, 'begin') as begin, \
+                    patch('main.GLib.timeout_add_seconds', return_value=42) as timer:
+                if startup:
+                    process.get_exit_status.return_value = os.EX_TEMPFAIL
+                    w.startup_finished(process, None)
+                else:
+                    process.communicate_utf8_finish.return_value = (True, '["apt-busy", "locked"]', '')
+                    w.finished(process, None)
+                self.assertFalse(w.busy)
+                self.assertFalse(w.checked)
+                self.assertIn('Waiting for the package manager', w.status.get_text())
+                w.check_update()
+                timer.assert_called_once_with(5, w.retry_update)
+                begin.assert_not_called()
+                w.retry_update()
+                begin.assert_called_once_with(UPDATE)
+                self.assertTrue(w.checked)
 
     def test_startup_waits_for_synaptic(self):
         w = self.win
@@ -387,11 +538,12 @@ class Browser(unittest.TestCase):
         from main import UPDATE
         w = self.win
         w.patch = UPDATE
-        with patch('main.package_version', return_value='3.0.1'), patch('main.os.execle') as restart, \
+        w.version = '3.0.1'
+        with patch('main.package_version', return_value='3.0.2'), patch('main.os.execle') as restart, \
                 patch('main.acknowledge') as dialog:
             w.result(0, '')
             restart.assert_called_once()
-            self.assertEqual(restart.call_args.args[-1]['COCO_PATCHER_UPDATED'], '3.0.1')
+            self.assertEqual(restart.call_args.args[-1]['COCO_PATCHER_UPDATED'], '3.0.2')
             dialog.assert_not_called()
 
     def test_startup_process_pipe(self):
@@ -417,7 +569,8 @@ class Browser(unittest.TestCase):
                 loop.run()
                 self.assertFalse(w.busy)
                 GLib.source_remove(timeout)
-                self.assertFalse(w.status.get_visible(), w.status.get_text())
+                self.assertTrue(w.status.get_visible())
+                self.assertIn('up to date', w.status.get_text())
                 self.assertTrue(w.checked)
                 dialog.assert_not_called()
             finally:

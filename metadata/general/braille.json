@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "braille",
   "name": "IBus Braille and Sharada Braille Writer",
-  "description": "Update Braille input tools and the Coconut launcher.",
+  "description": "Install or update IBus Braille and Sharada Braille Writer.",
   "script": "update-ibus-braille-and-sharada-braille-writer.sh",
   "network": "required",
   "privilege": "root",

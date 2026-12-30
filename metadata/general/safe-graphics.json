@@ -19,7 +19,11 @@
   "commands": [
     "update-grub",
     "sed",
-    "grep"
+    "grep",
+    "mktemp",
+    "cp",
+    "mv",
+    "rm"
   ],
   "packages": []
 }

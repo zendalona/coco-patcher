@@ -26,7 +26,7 @@ Install debhelper and dpkg-dev. From a clean development checkout run
 
 ```sh
 dpkg-buildpackage -us -uc -b
-sudo apt install ../coco-patcher_3.0.1_all.deb
+sudo apt install ../coco-patcher_3.0.2_all.deb
 coco-patcher
 ```
 

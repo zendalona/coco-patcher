@@ -2,9 +2,10 @@
 import fcntl
 import os
 import subprocess
+import sys
 from contextlib import contextmanager
 
-from catalog import (DATA, LIB, ID, INSTALLED, discover, installed, requirements,
+from catalog import (AptBusy, DATA, LIB, ID, INSTALLED, discover, installed, requirements,
                      package_version, system_version)
 
 UPDATE = dict(id='self-update', name='Coco-Patcher', privilege='root',
@@ -51,6 +52,21 @@ def candidate():
     return False
 
 
+def run_update_apt(args, guard):
+    # APT may lose the race after the preflight lock check. Other APT errors
+    # also return 100, so only retry explicit lock contention diagnostics.
+    result = subprocess.run(args, pass_fds=(guard,), stdin=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True, errors='replace',
+                            env=dict(os.environ, LC_ALL='C'))
+    if result.stderr:
+        print(result.stderr, file=sys.stderr, end='')
+    if result.returncode and any(
+            'Could not get lock ' in line or 'is another process using it?' in line
+            for line in result.stderr.splitlines() if line.startswith('E:')):
+        raise AptBusy('Another package manager is running.')
+    return result.returncode
+
+
 def execute_root(key):
     if os.geteuid() or not INSTALLED:
         raise ValueError('Use the installed administrative helper.')
@@ -61,21 +77,21 @@ def execute_root(key):
         requirements(p)
         if p is UPDATE:
             print('Checking for Coco-Patcher updates…', flush=True)
-            refresh = subprocess.call(
+            refresh = run_update_apt(
                 ['apt-get', '-o', 'Acquire::Retries=1', '-o', 'Acquire::http::Timeout=15',
                  '-o', 'Acquire::https::Timeout=15', '-o', 'APT::Update::Error-Mode=any', 'update'],
-                pass_fds=(guard,), stdin=subprocess.DEVNULL)
+                guard)
             if refresh:
                 return refresh
             if not candidate():
                 print('Coco-Patcher is up to date.')
                 return 0
             before = package_version()
-            args = ['apt-get', 'install', '--only-upgrade', '-y', 'coco-patcher']
+            code = run_update_apt(['apt-get', 'install', '--only-upgrade', '-y', 'coco-patcher'], guard)
         else:
             args = ['/bin/bash', '-e', str(p['folder'] / p['script'])]
-        code = subprocess.call(args, pass_fds=(guard,),
-                               stdin=None if p.get('interactive') else subprocess.DEVNULL)
+            code = subprocess.call(args, pass_fds=(guard,),
+                                   stdin=None if p.get('interactive') else subprocess.DEVNULL)
         if code:
             return code
         if p is UPDATE and (not installed('coco-patcher') or package_version() == before):
